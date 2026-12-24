@@ -9,7 +9,7 @@ export const messages = approvalsPlugin.messages({
 		tickEdit: "Edit",
 		rules: "Rules",
 		rulesHelp:
-			"One rule per line: allow, ask or deny a pattern (* matches anything), and otherwise allow, ask or deny. The strictest rule that matches wins.",
+			"One rule per line: allow, ask or deny a pattern (* matches anything), and otherwise allow, ask or deny. Use substitutions ask (default), check (inspect nested commands), or deny. The strictest rule wins.",
 		problems: (lines: string) => `Not a rule, skipped: line ${lines}`,
 		save: "Save",
 		requestTitle: "Approve a command",

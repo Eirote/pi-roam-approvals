@@ -39,7 +39,7 @@ import { decide, parseRules, type Rules } from "./rules.ts";
 const BASH = "bash";
 
 /** Why the request is raised, as its card and the Inbox show it. */
-const WHY = "The agent wants to run a command the bash rules ask about.";
+const WHY = "Bash approval required:";
 
 /** The longest command a person is asked about: a longer one can't be shown whole, so it is refused. */
 const COMMAND_MAX = 20_000;
@@ -102,7 +102,7 @@ function gate(session: SessionId, rules: readonly Rules[]) {
 			const input = { command, because: decision.because.slice(0, BECAUSE_MAX) };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
-				receipt = await raiseAsAgents(BashApproval, { input, why: WHY }, withRequestInvocation(gated, context));
+				receipt = await raiseAsAgents(BashApproval, { input, why: `${WHY} ${input.because}` }, withRequestInvocation(gated, context));
 			} catch (error) {
 				// A pass while the type isn't back (its plugin reloading) waits on the request already asked.
 				if (asked === undefined) throw error;

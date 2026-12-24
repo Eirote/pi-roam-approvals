@@ -102,6 +102,7 @@ describe("the verdict", () => {
 
 	it("names the rule that decided", () => {
 		assert.deepEqual(decide([rules], "git push"), { verdict: "ask", because: "ask git push *" });
+		assert.equal(decide([rules], "ls; git push origin").because, "ask git push * — git push origin");
 		assert.deepEqual(decide([rules], "make"), { verdict: "ask", because: "otherwise ask" });
 	});
 });
@@ -110,5 +111,45 @@ describe("splitting a line", () => {
 	it("splits at separators and ignores quotes, which can only make it stricter", () => {
 		assert.deepEqual(simpleCommands("git status '; rm -rf /'"), ["git status '", "rm -rf /'"]);
 		assert.equal(verdict("git status '; rm -rf /'"), "deny");
+	});
+});
+
+describe("substitution policy", () => {
+	const policy = parseRules("substitutions check\nask git push *\ndeny gh auth token *\ndeny rm *\notherwise allow");
+	const check = (command: string) => decide([policy], command).verdict;
+
+	it("defaults to review, reports invalid modes and respects stricter scopes", () => {
+		assert.equal(parseRules("").substitutions, "ask");
+		assert.equal(parseRules("substitutions allow").problems.length, 1);
+		assert.equal(verdict("echo $(pwd)", [policy, parseRules("substitutions ask\notherwise allow")]), "ask");
+		assert.equal(verdict("echo $(pwd)", [policy, parseRules("substitutions deny")]), "deny");
+	});
+
+	it("checks assignments, nested lists, process substitutions and simple backticks", () => {
+		for (const command of [
+			'P=$(cat /tmp/vrroot)', 'export PATH=$(dirname $(find .)):$PATH',
+			'ls $(dirname $(which node))', 'echo "$(git status && pwd | cat)"',
+			'diff <(ls a) <(ls b)', 'echo `pwd`', "echo '$(rm x)'", 'echo \\`hello\\`',
+		]) assert.equal(check(command), "allow", command);
+		assert.equal(verdict("P=$(cat file)", [parseRules("substitutions check\nallow cat *")]), "allow");
+		assert.equal(verdict("echo $(pwd)", [parseRules("substitutions check\nallow echo *")]), "ask");
+	});
+
+	it("reports the deciding nested command and rule", () => {
+		assert.deepEqual(decide([policy], 'echo "$(pwd; git push origin main)"'), {
+			verdict: "ask", because: "ask git push * — git push origin main",
+		});
+		for (const command of [
+			'X=$(gh auth token)', 'echo "$(cat $(rm x))"', 'git push && cat >(rm x)',
+			'echo `rm x`', 'rm $(pwd)', 'FOO=$(pwd) rm x', 'echo $(pwd | rm x)', 'echo $("rm" file)',
+		]) assert.equal(check(command), "deny", command);
+	});
+
+	it("requires review for dynamic verbs, ambiguity, unsupported syntax and excessive nesting", () => {
+		for (const command of [
+			'$(pwd) arg', 'git $(echo push)', 'eval "$(pwd)"', 'echo $(pwd', 'echo $(pwd &&)',
+			'echo $(())', 'echo ${X:-$(pwd)}', 'echo $(cat <<EOF\ntext\nEOF\n)',
+			'echo $('.repeat(40) + 'pwd' + ')'.repeat(40),
+		]) assert.equal(check(command), "ask", command);
 	});
 });

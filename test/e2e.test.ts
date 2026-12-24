@@ -56,7 +56,7 @@ async function pluginCopy(): Promise<string> {
 	return copy;
 }
 
-const RULES = "allow echo *\nask touch *\ndeny rm *\notherwise ask\n";
+const RULES = "substitutions check\nallow mkdir *\nallow echo *\nask touch *\ndeny rm *\notherwise ask\n";
 
 let t: TestServer;
 let plugin: string;
@@ -96,6 +96,27 @@ afterEach(async () => {
 	await t?.close(context);
 	await rm(folder, { recursive: true, force: true });
 	await rm(plugin, { recursive: true, force: true });
+});
+
+it("checks a nested command without prompting for an allowed assignment", async () => {
+	const session = await sessionCalling('X=$(echo hello); mkdir "$X"');
+	await send(session);
+	assert.ok(existsSync(join(folder, "hello")));
+	assert.equal(await inboxCount(), 0);
+});
+
+it("shows the matched rule and nested command in the approval reason", async () => {
+	const session = await sessionCalling("echo $(touch nested.txt)");
+	const answered = send(session);
+	const request = await asked();
+	const row = await as(owner, async (ctx) => {
+		const inbox = await ctx.get(RequestInbox, {});
+		return (await inbox.actionablePage({ limit: 1 }, ctx)).rows[0];
+	});
+	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+	await answered;
+	assert.match(JSON.stringify(row), /Bash approval required: ask touch \* — touch nested.txt/);
+	assert.equal(existsSync(join(folder, "nested.txt")), false);
 });
 
 it("runs a command the rules allow without asking", async () => {

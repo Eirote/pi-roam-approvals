@@ -30,8 +30,33 @@ otherwise ask
 - In one command, deny beats ask beats allow, whatever the order of the lines: `allow git *` with `ask git push *`
   asks for a push.
 - `otherwise` says what an unmatched command gets (`ask` without the line).
-- A command the split can't see into (`$(…)`, backticks, `<(…)`) is asked at least.
+- `substitutions ask` (default) requires at least review when substitution syntax is detected.
+  `substitutions deny` blocks it. Both use a conservative text scan, even inside quotes.
 - Several rules things (one at Global, one in a project): each must allow a command; the strictest verdict wins.
+
+### Checking substitutions individually
+
+Add `substitutions check` on its own line in each applicable Bash rules text to opt in. For example:
+
+```text
+substitutions check
+allow cat *
+allow echo *
+ask git push *
+deny gh auth token *
+otherwise ask
+```
+
+`P=$(cat file)` runs without prompting. `echo "$(git push)"` asks once and identifies the nested command and
+rule. `P=$(gh auth token)` is denied. Output is never executed to decide a verdict. The parser checks nested
+`$(…)`, simple backticks and process substitutions (`<(…)`, `>(…)`) inside-out, as well as the surrounding
+commands. It removes quotes for matching and represents dynamic values as unknown. A plain assignment with
+substitution need not match an allow rule under `otherwise ask`; explicit restrictions still apply.
+
+This is a bounded subset of Bash, not a full interpreter. Dynamic command names, arguments that might match a
+stricter rule, indirect execution through common shell wrappers, unsupported syntax (including redirections,
+heredocs and arithmetic), malformed input and nesting beyond 32 levels require review or are denied.
+The ordinary splitter is unchanged for lines without substitution markers.
 
 Rules are a convenience, not a sandbox: `allow find *` also allows `find . -exec rm {} +`, and `allow echo *` a
 redirection into any file. Keep allow patterns narrow.
