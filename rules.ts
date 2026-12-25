@@ -16,7 +16,7 @@
 // Rules are a convenience, not a sandbox: `allow find *` also allows `find . -exec rm {} +`, and `allow echo *` a
 // redirection into any file. Allow narrow patterns.
 
-import { OUTPUT, walkCommands, type Simple } from "./substitutions.ts";
+import { OUTPUT, summary, walkCommands, type Simple } from "./substitutions.ts";
 
 /** A rule's verdict; also what an unmatched command gets (`otherwise`). */
 export type Verdict = "allow" | "ask" | "deny";
@@ -83,7 +83,7 @@ export function decide(rules: readonly Rules[], command: string): Decision {
 function decideOne(rules: Rules, command: string): Decision {
 	const opaque = /\$\(|`|<\(|>\(/.test(command);
 	if (opaque && rules.substitutions === "deny") return { verdict: "deny", because: "substitutions deny" };
-	if (opaque && rules.substitutions === "check") return checkSubstitutions(rules, command);
+	if (rules.substitutions === "check" && (opaque || /[<>]/.test(command))) return checkSubstitutions(rules, command);
 	let strictest: Decision | undefined = opaque
 		? { verdict: rules.otherwise === "deny" ? "deny" : "ask", because: "substitutions ask: command or process substitution" }
 		: undefined;
@@ -104,15 +104,28 @@ function checkSubstitutions(rules: Rules, command: string): Decision {
 			result = { verdict: decision.verdict, because: `${decision.because} — ${source}` };
 		}
 	}
+	let failure = "Unsupported or incomplete syntax";
+	let trigger = command;
 	const complete = walkCommands(command, (simple) => {
 		// Check explicit restrictions on the original spelling too, before quote removal.
 		const raw = simple.source.replace(/\s+/g, " ");
+		const base = simple.words.slice(simple.assignments).join(" ").replace(/\s+/g, " ");
+		const spellings = [raw, base];
+		for (const redirect of simple.redirects) {
+			// Check each destination even if a later redirect replaces it.
+			for (const spelling of new Set([redirect, redirect.replace(/^1>/, ">")])) {
+				spellings.push(`${base} ${spelling}`, `${base} ${spelling.replace(/^([0-2]?[<>]+)/, "$1 ")}`);
+			}
+		}
 		for (const rule of rules.rules) {
-			if (rule.verdict !== "allow" && rule.matches.test(raw)) {
+			if (rule.verdict !== "allow" && spellings.some((value) => rule.matches.test(value))) {
 				record({ verdict: rule.verdict, because: `${rule.verdict} ${rule.pattern}` }, simple.source);
 			}
 		}
 		record(checkSimple(rules, simple), simple.source);
+	}, (reason, source) => {
+		failure = reason;
+		trigger = source;
 	});
 	if (!complete) {
 		// Preserve explicit refusals even when the input is outside the supported grammar.
@@ -120,7 +133,7 @@ function checkSubstitutions(rules: Rules, command: string): Decision {
 			const decision = decideSimple(rules, part);
 			if (decision.verdict === "deny") record(decision, part);
 		}
-		record({ verdict: rules.otherwise === "deny" ? "deny" : "ask", because: "Unsupported or incomplete shell syntax" }, command);
+		record({ verdict: rules.otherwise === "deny" ? "deny" : "ask", because: failure }, summary(trigger, 96));
 	}
 	return result;
 }
@@ -131,10 +144,10 @@ const INDIRECT = new Set([
 	"zsh", "dash", "xargs",
 ]);
 
-function checkSimple(rules: Rules, { words, assignments }: Simple): Decision {
+function checkSimple(rules: Rules, { words, assignments, redirects, body }: Simple): Decision {
 	const args = words.slice(assignments);
 	const name = args[0];
-	const command = (name === undefined ? words : args).join(" ").replace(/\s+/g, " ");
+	const command = [...(name === undefined ? words : args), ...redirects].join(" ").replace(/\s+/g, " ");
 	const decision = decideSimple(rules, command);
 	if (decision.verdict === "deny") return decision;
 	const review = (because: string): Decision => ({ verdict: "ask", because });
@@ -144,6 +157,9 @@ function checkSimple(rules: Rules, { words, assignments }: Simple): Decision {
 		return decision;
 	}
 	if (!name || name.includes(OUTPUT) || /[?*\[]/.test(name)) return review("Dynamic command name");
+	if (body !== undefined && name !== "cat" && name !== "/bin/cat" && name !== "/usr/bin/cat") {
+		return review("Heredoc input to a program other than cat");
+	}
 	if (INDIRECT.has(name.split("/").at(-1) ?? name)) return review("Shell control flow or indirect execution");
 	if (decision.verdict === "allow" && command.includes(OUTPUT)) {
 		// An unknown argument could complete a stricter pattern (git $(verb), rm $(flags), ...).

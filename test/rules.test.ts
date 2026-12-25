@@ -153,3 +153,48 @@ describe("substitution policy", () => {
 		]) assert.equal(check(command), "ask", command);
 	});
 });
+
+describe("redirection and heredocs in check mode", () => {
+	const policy = parseRules("substitutions check\nask git push *\ndeny rm -rf *\ndeny cat > /protected\notherwise allow");
+	const check = (command: string) => decide([policy], command);
+
+	it("treats a quoted body as data, then resumes parsing after its terminator", () => {
+		const edit = `set -e; cd /data/plugin-sources; cp -a pi-roam-weather $(mktemp -d)/prototype; cd pi-roam-weather; rm report.test.mjs; cat >plugin.json <<'EOF'
+{
+  "name": "eirote.weather",
+  "literal": "$(rm -rf x)"
+}
+EOF`;
+		assert.equal(check(edit).verdict, "allow");
+		assert.equal(check(`${edit}\ngit push`).verdict, "ask");
+		assert.equal(check(`${edit}\nrm -rf x`).verdict, "deny");
+		assert.equal(check(`cat <<"DATA" >file\nrm -rf x\nDATA\n`).verdict, "allow");
+	});
+
+	it("checks unquoted expansions even inside literal quote characters", () => {
+		assert.equal(check("cat <<END\n$(pwd) $HOME\nEND").verdict, "allow");
+		assert.equal(check("cat <<END\n'$(git push)'\nEND").verdict, "ask");
+		assert.equal(check("cat <<END\n$(echo $(rm -rf x))\nEND").verdict, "deny");
+		assert.equal(check("cat <<END\n`rm -rf x`\nEND").verdict, "deny");
+		assert.equal(check("cat <<END\n\\$(git push)\nEND").verdict, "allow");
+	});
+
+	it("checks static redirects and keeps explicit restrictions", () => {
+		for (const cmd of ["echo hi >file", "echo hi >> file", "cat <input >out 2>&1", "echo $(pwd 2>/dev/null)"]) {
+			assert.equal(check(cmd).verdict, "allow", cmd);
+		}
+		assert.equal(check("cat 1>'/protected' <<'EOF'\nhi\nEOF").verdict, "deny");
+		assert.equal(check("git push 2>&1").verdict, "ask");
+		assert.equal(check("rm -rf file 2>/dev/null").verdict, "deny");
+	});
+
+	it("requests review for dynamic paths, interpreter input, ambiguous or incomplete syntax", () => {
+		for (const cmd of [
+			'cat >"$file"', 'cat >$(pwd)', 'cat >f*', 'cat <<-EOF\nhi\nEOF', 'cat <<EOF\nhi',
+			'cat <<EOF\n${x:-$(pwd)}\nEOF', 'bash <<\'EOF\necho hello\nEOF', 'python3 - <<EOF\npass\nEOF',
+			'cat <<EOF | bash\nhi\nEOF', 'cat <<EOF\nx\\\nEOF\nEOF', 'cat <<EOF <<B\nEOF\nB',
+		]) assert.equal(check(cmd).verdict, "ask", cmd);
+		const issue = check("pwd; echo $(pwd); cat >$file <<'EOF'\nsecret body\nEOF");
+		assert.equal(issue.because, "Dynamic or unsupported redirection target — cat >$file <<'EOF'");
+	});
+});

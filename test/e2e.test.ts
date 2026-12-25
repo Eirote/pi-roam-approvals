@@ -4,7 +4,7 @@
 // while it waits, its question withdrawn; one they deny never runs and raises nothing.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -56,7 +56,7 @@ async function pluginCopy(): Promise<string> {
 	return copy;
 }
 
-const RULES = "substitutions check\nallow mkdir *\nallow echo *\nask touch *\ndeny rm *\notherwise ask\n";
+const RULES = "substitutions check\nallow cat *\nallow mkdir *\nallow echo *\nask touch *\ndeny rm *\notherwise ask\n";
 
 let t: TestServer;
 let plugin: string;
@@ -96,6 +96,15 @@ afterEach(async () => {
 	await t?.close(context);
 	await rm(folder, { recursive: true, force: true });
 	await rm(plugin, { recursive: true, force: true });
+});
+
+it("writes a literal heredoc after a substitution and resumes on the following line", async () => {
+	const session = await sessionCalling("X=$(echo hello); cat >plugin.json <<'EOF'\n$(touch not-run)\nEOF\nmkdir done");
+	await send(session);
+	assert.equal(await readFile(join(folder, "plugin.json"), "utf8"), "$(touch not-run)\n");
+	assert.ok(existsSync(join(folder, "done")));
+	assert.equal(existsSync(join(folder, "not-run")), false);
+	assert.equal(await inboxCount(), 0);
 });
 
 it("checks a nested command without prompting for an allowed assignment", async () => {

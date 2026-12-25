@@ -54,9 +54,24 @@ commands. It removes quotes for matching and represents dynamic values as unknow
 substitution need not match an allow rule under `otherwise ask`; explicit restrictions still apply.
 
 This is a bounded subset of Bash, not a full interpreter. Dynamic command names, arguments that might match a
-stricter rule, indirect execution through common shell wrappers, unsupported syntax (including redirections,
-heredocs and arithmetic), malformed input and nesting beyond 32 levels require review or are denied.
-The ordinary splitter is unchanged for lines without substitution markers.
+stricter rule, indirect execution through common shell wrappers, unsupported syntax (including arithmetic),
+malformed input and nesting beyond 32 levels require review or are denied. In check mode, lines containing
+`<` or `>` also use the parser, even without a substitution.
+
+### File edits and approval previews
+
+`substitutions check` recognizes common trailing redirections (`>file`, `>>file`, `<file`, `2>/dev/null`,
+`2>&1`). The command and static destinations are matched against rule text, not resolved filesystem paths.
+Dynamic destinations and unsupported combinations require review. Prefer dedicated editing tools for large edits.
+
+A top-level `cat >plugin.json <<'EOF'` followed by text and a line containing only `EOF` treats the body as
+literal data. Double-quoted delimiters behave the same way. With `<<EOF`, nested commands in the body are
+checked even inside quote characters. Parsing resumes after the terminator. Only one simple heredoc per
+header is supported. Input to interpreters or programs other than `cat` still needs review or is denied.
+
+Approval cards show a short reason. Expand **Operations** for a structural breakdown including nested commands
+and expandable heredoc source, or **Full command** for the exact text. The breakdown is not a policy verdict
+per operation. When parsing fails, inspect the full command. Approving once authorizes the entire command.
 
 Rules are a convenience, not a sandbox: `allow find *` also allows `find . -exec rm {} +`, and `allow echo *` a
 redirection into any file. Keep allow patterns narrow.

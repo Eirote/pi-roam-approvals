@@ -32,6 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { againAll, againWhen, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { BashApproval, RulesKind } from "./contract.ts";
+import { summary } from "./substitutions.ts";
 import { approvalsPlugin } from "./plugin.ts";
 import { decide, parseRules, type Rules } from "./rules.ts";
 
@@ -45,7 +46,7 @@ const WHY = "Bash approval required:";
 const COMMAND_MAX = 20_000;
 
 /** The longest reason (`because`, the rule that asked) the request shows. */
-const BECAUSE_MAX = 400;
+const BECAUSE_MAX = 150;
 
 /** What the gate asked about in a call's task: the request, and the command a person reads in it. */
 type Asked = { readonly request: RequestId; readonly command: string };
@@ -99,7 +100,7 @@ function gate(session: SessionId, rules: readonly Rules[]) {
 			if (settled?.kind === "value") return approved(settled.value) ? undefined : { block: refusal(settled.value) };
 			// Not answered yet: raised from the call it gates; the same call raises the same request again.
 			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
-			const input = { command, because: decision.because.slice(0, BECAUSE_MAX) };
+			const input = { command, because: summary(decision.because, BECAUSE_MAX) };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
 				receipt = await raiseAsAgents(BashApproval, { input, why: `${WHY} ${input.because}` }, withRequestInvocation(gated, context));
