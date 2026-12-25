@@ -32,8 +32,13 @@ export const RulesKind = approvalsPlugin.thing("rules", {
 
 /** Run `command`? A person in the session (Participant or above) answers; the first answer settles it. */
 export const BashApproval = approvalsPlugin.request("bash", {
-	version: 1,
-	input: obj({ command: str({ max: 20_000 }), because: str({ max: 400 }) }),
+	version: 2,
+	input: obj({ command: str({ max: 20_000 }), because: str({ max: 400 }), review: opt(str({ max: 20_000 })) }),
+	// V1 had the same answer and no operation marks. Pi validates both after migration.
+	migrate: {
+		input: (old) => old as { command: string; because: string },
+		answer: (old) => old as { allow: boolean },
+	},
 	answer: obj({ allow: bool() }),
 	answeredBy: { atLeast: participant },
 	// Raised by the session's agents, from the call the gate parks: its card shows under that call.

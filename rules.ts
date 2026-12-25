@@ -107,22 +107,7 @@ function checkSubstitutions(rules: Rules, command: string): Decision {
 	let failure = "Unsupported or incomplete syntax";
 	let trigger = command;
 	const complete = walkCommands(command, (simple) => {
-		// Check explicit restrictions on the original spelling too, before quote removal.
-		const raw = simple.source.replace(/\s+/g, " ");
-		const base = simple.words.slice(simple.assignments).join(" ").replace(/\s+/g, " ");
-		const spellings = [raw, base];
-		for (const redirect of simple.redirects) {
-			// Check each destination even if a later redirect replaces it.
-			for (const spelling of new Set([redirect, redirect.replace(/^1>/, ">")])) {
-				spellings.push(`${base} ${spelling}`, `${base} ${spelling.replace(/^([0-2]?[<>]+)/, "$1 ")}`);
-			}
-		}
-		for (const rule of rules.rules) {
-			if (rule.verdict !== "allow" && spellings.some((value) => rule.matches.test(value))) {
-				record({ verdict: rule.verdict, because: `${rule.verdict} ${rule.pattern}` }, simple.source);
-			}
-		}
-		record(checkSimple(rules, simple), simple.source);
+		record(checkOperation(rules, simple), simple.source);
 	}, (reason, source) => {
 		failure = reason;
 		trigger = source;
@@ -136,6 +121,51 @@ function checkSubstitutions(rules: Rules, command: string): Decision {
 		record({ verdict: rules.otherwise === "deny" ? "deny" : "ask", because: failure }, summary(trigger, 96));
 	}
 	return result;
+}
+
+function checkOperation(rules: Rules, simple: Simple): Decision {
+	let result: Decision = { verdict: "allow", because: "substitutions check" };
+	// Check explicit restrictions on the original spelling too, before quote removal.
+	const raw = simple.source.replace(/\s+/g, " ");
+	const base = simple.words.slice(simple.assignments).join(" ").replace(/\s+/g, " ");
+	const spellings = [raw, base];
+	for (const redirect of simple.redirects) {
+		// Check each destination even if a later redirect replaces it.
+		for (const spelling of new Set([redirect, redirect.replace(/^1>/, ">")])) {
+			spellings.push(`${base} ${spelling}`, `${base} ${spelling.replace(/^([0-2]?[<>]+)/, "$1 ")}`);
+		}
+	}
+	for (const rule of rules.rules) {
+		if (rule.verdict !== "allow" && spellings.some((value) => rule.matches.test(value))) {
+			if (rank(rule.verdict) > rank(result.verdict)) result = { verdict: rule.verdict, because: `${rule.verdict} ${rule.pattern}` };
+		}
+	}
+	const normalized = checkSimple(rules, simple);
+	return rank(normalized.verdict) > rank(result.verdict) ? normalized : result;
+}
+
+/** Snapshot only the positions that asked. Never send rules or guess at a split that doesn't line up. */
+export function reviewSteps(rules: readonly Rules[], command: string): string {
+	const parts: Simple[] = [];
+	if (!walkCommands(command, (part) => parts.push(part))) return "";
+	const marks = parts.map(() => ".");
+	for (const policy of rules) {
+		if (policy.substitutions === "check" && /\$\(|`|[<>]/.test(command)) {
+			parts.forEach((part, i) => {
+				if (checkOperation(policy, part).verdict === "ask") marks[i] = "!";
+			});
+		} else {
+			const split = simpleCommands(command);
+			if (split.length !== parts.length || parts.some((part, i) => {
+				const one = simpleCommands(part.source);
+				return one.length !== 1 || one[0] !== split[i];
+			})) continue;
+			split.forEach((part, i) => {
+				if (decideSimple(policy, part).verdict === "ask") marks[i] = "!";
+			});
+		}
+	}
+	return marks.includes("!") ? marks.join("") : "";
 }
 
 const INDIRECT = new Set([

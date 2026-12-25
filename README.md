@@ -69,9 +69,12 @@ literal data. Double-quoted delimiters behave the same way. With `<<EOF`, nested
 checked even inside quote characters. Parsing resumes after the terminator. Only one simple heredoc per
 header is supported. Input to interpreters or programs other than `cat` still needs review or is denied.
 
-Approval cards show a short reason. Expand **Operations** for a structural breakdown including nested commands
-and expandable heredoc source, or **Full command** for the exact text. The breakdown is not a policy verdict
-per operation. When parsing fails, inspect the full command. Approving once authorizes the entire command.
+Approval cards open **Operations** by default. Amber **Review** marks identify steps that requested approval
+under the policy at request time, when they can be mapped to the parsed commands. Other badges describe likely
+effects (writes, network, running code, privileges or destructive actions). These are visual hints, not policy
+verdicts; an unmarked step is not guaranteed safe. Small heredocs on marked steps open automatically.
+**Full command** shows the exact text and opens automatically if parsing fails. Approving once authorizes the
+entire command, including unmarked steps.
 
 Rules are a convenience, not a sandbox: `allow find *` also allows `find . -exec rm {} +`, and `allow echo *` a
 redirection into any file. Keep allow patterns narrow.

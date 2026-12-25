@@ -34,7 +34,7 @@ import { againAll, againWhen, thingHarness } from "@earendil-works/pi-roam/v1/wo
 import { BashApproval, RulesKind } from "./contract.ts";
 import { summary } from "./substitutions.ts";
 import { approvalsPlugin } from "./plugin.ts";
-import { decide, parseRules, type Rules } from "./rules.ts";
+import { decide, parseRules, reviewSteps, type Rules } from "./rules.ts";
 
 /** The tool the gate is on: Durable's bash, the same name in a script's nested calls. */
 const BASH = "bash";
@@ -100,7 +100,7 @@ function gate(session: SessionId, rules: readonly Rules[]) {
 			if (settled?.kind === "value") return approved(settled.value) ? undefined : { block: refusal(settled.value) };
 			// Not answered yet: raised from the call it gates; the same call raises the same request again.
 			const gated = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
-			const input = { command, because: summary(decision.because, BECAUSE_MAX) };
+			const input = { command, because: summary(decision.because, BECAUSE_MAX), review: reviewSteps(rules, command) };
 			let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 			try {
 				receipt = await raiseAsAgents(BashApproval, { input, why: `${WHY} ${input.because}` }, withRequestInvocation(gated, context));

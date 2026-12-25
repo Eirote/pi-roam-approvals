@@ -1,7 +1,7 @@
 // The rules: parsing a text, and the verdict for a command line.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DEFAULT_RULES, decide, parseRules, simpleCommands } from "../rules.ts";
+import { DEFAULT_RULES, decide, parseRules, reviewSteps, simpleCommands } from "../rules.ts";
 
 const rules = parseRules(`
 # a comment
@@ -196,5 +196,21 @@ EOF`;
 		]) assert.equal(check(cmd).verdict, "ask", cmd);
 		const issue = check("pwd; echo $(pwd); cat >$file <<'EOF'\nsecret body\nEOF");
 		assert.equal(issue.because, "Dynamic or unsupported redirection target — cat >$file <<'EOF'");
+	});
+});
+
+describe("approval highlights", () => {
+	const policy = parseRules("substitutions check\notherwise allow\nask git push *");
+	it("marks only the interpreter in a mixed script, not cat data", () => {
+		const command = "set -e; mkdir tmp; cd tmp; python3 - <<'PY'\nprint(42)\nPY\ncat <<'EOF'\ngit push\nEOF\npwd";
+		assert.equal(reviewSteps([policy], command), "...!..");
+	});
+	it("combines scopes in parser order for nested and ordinary commands", () => {
+		const other = parseRules("substitutions check\nask touch *\notherwise allow");
+		assert.equal(reviewSteps([policy, other], "echo $(git push); touch x"), "!.!");
+		assert.equal(reviewSteps([policy, other], "pwd; git push; touch x"), ".!!");
+	});
+	it("does not invent a trigger when parsing was incomplete", () => {
+		assert.equal(reviewSteps([policy], "pwd; cat >$file"), "");
 	});
 });

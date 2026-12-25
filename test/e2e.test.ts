@@ -41,7 +41,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { RulesKind } from "../contract.ts";
+import { BashApproval, RulesKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -98,6 +98,12 @@ afterEach(async () => {
 	await rm(plugin, { recursive: true, force: true });
 });
 
+it("can read approvals and answers created before operation highlights", () => {
+	const input = { command: "touch file", because: "ask touch *" };
+	assert.deepEqual(BashApproval.inputAt(input, 1), input);
+	assert.deepEqual(BashApproval.answerAt({ allow: true }, 1), { allow: true });
+});
+
 it("writes a literal heredoc after a substitution and resumes on the following line", async () => {
 	const session = await sessionCalling("X=$(echo hello); cat >plugin.json <<'EOF'\n$(touch not-run)\nEOF\nmkdir done");
 	await send(session);
@@ -125,6 +131,7 @@ it("shows the matched rule and nested command in the approval reason", async () 
 	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
 	await answered;
 	assert.match(JSON.stringify(row), /Bash approval required: ask touch \* — touch nested.txt/);
+	assert.match(JSON.stringify(row), /"review":"!\."/);
 	assert.equal(existsSync(join(folder, "nested.txt")), false);
 });
 
